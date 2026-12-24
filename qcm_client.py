@@ -238,10 +238,11 @@ def qcm(question_id, question=None, options=None):
                 ))
                 return
 
+            sec_done = res.get("section_done", res["section_solved"])
+            sec_all = res.get("section_all", res["section_total"])
             score_txt = (
                 f"<div style='margin-top:6px;font-size:0.88em;opacity:0.85'>"
-                f"📊 Section {res['section'].upper()} : <b>{res['section_solved']}/{res['section_total']}</b> · "
-                f"Total QCM : <b>{res['total_solved']}/{res['total_questions']}</b> "
+                f"📊 Section {res['section'].upper()} : <b>{sec_done}/{sec_all}</b> "
                 f"(essai n°{res['attempts']})</div>"
             )
             if res.get("ok"):
@@ -298,11 +299,14 @@ def check(nom_ou_id, valeur, attendu=None, tol=1e-6):
             return
 
         nom = res.get("nom", nom_ou_id)
+        sec = res.get("section", "").upper()
+        sec_done = res.get("section_done", res.get("checks_solved", 0))
+        sec_all = res.get("section_all", res.get("checks_total", 0))
         if res.get("ok"):
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
                 f"✅ <b>{nom}</b> correct : <code>{valeur}</code> "
-                f"<span style='font-size:0.85em;opacity:0.8'>(Exercices validés : {res['checks_solved']}/{res['checks_total']})</span></div>"
+                f"<span style='font-size:0.85em;opacity:0.85'>(Section {sec} : <b>{sec_done}/{sec_all}</b>)</span></div>"
             ))
         else:
             display(w.HTML(
