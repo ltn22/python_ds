@@ -8,6 +8,7 @@ qcm_client.py — Client léger pour la validation des QCM et exercices numériq
 - `check(nom, valeur, attendu, tol=...)` reste supporté pour les tableaux NumPy dynamiques et remonte le résultat.
 """
 
+import html
 import json
 import os
 import random
@@ -317,8 +318,8 @@ def check(nom_ou_id, valeur, attendu=None, tol=1e-6):
 
     # Mode local (tableaux NumPy ou expressions dynamiques)
     try:
-        if hasattr(attendu, "shape") and hasattr(valeur, "shape"):
-            import numpy as np
+        import numpy as np
+        if isinstance(attendu, np.ndarray) and isinstance(valeur, np.ndarray):
             ok = (valeur.shape == attendu.shape) and bool(np.allclose(valeur, attendu, atol=tol))
         elif isinstance(attendu, (int, float)) and not isinstance(attendu, bool) and isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
             ok = abs(valeur - attendu) <= tol
@@ -335,15 +336,17 @@ def check(nom_ou_id, valeur, attendu=None, tol=1e-6):
         except Exception:
             pass
 
+    val_s = html.escape(str(valeur))
+    att_s = html.escape(str(attendu))
     if ok:
         display(w.HTML(
             f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
-            f"✅ <b>{nom_ou_id}</b> correct : {valeur}</div>"
+            f"✅ <b>{html.escape(str(nom_ou_id))}</b> correct : <code>{val_s}</code></div>"
         ))
     else:
         display(w.HTML(
             f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-            f"❌ <b>{nom_ou_id}</b> incorrect. Ta valeur : {valeur} — attendu proche de {attendu}.</div>"
+            f"❌ <b>{html.escape(str(nom_ou_id))}</b> incorrect. Ta valeur : <code>{val_s}</code> — attendu proche de <code>{att_s}</code>.</div>"
         ))
 
 
