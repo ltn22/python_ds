@@ -156,8 +156,48 @@ def qcm(question_id, question=None, options=None):
             ))
             return
 
-    boutons = w.RadioButtons(options=options, value=None, layout=w.Layout(width="100%"))
-    valider = w.Button(description="Valider ma réponse", button_style="info", icon="paper-plane")
+    choix_courant = {"idx": None}
+    cases = []
+    lignes_options = []
+    verrou = {"actif": False}
+
+    def _make_handler(i):
+        def _on_change(change):
+            if verrou["actif"]:
+                return
+            verrou["actif"] = True
+            try:
+                if change["new"]:
+                    choix_courant["idx"] = i
+                    for j, cb in enumerate(cases):
+                        if j != i and cb.value:
+                            cb.value = False
+                elif choix_courant["idx"] == i:
+                    choix_courant["idx"] = None
+            finally:
+                verrou["actif"] = False
+        return _on_change
+
+    for i, opt in enumerate(options):
+        cb = w.Checkbox(
+            value=False,
+            indent=False,
+            layout=w.Layout(width="26px", min_width="26px", margin="2px 4px 2px 0px"),
+        )
+        cb.observe(_make_handler(i), names="value")
+        cases.append(cb)
+        lbl = w.HTML(
+            f"<div style='line-height:1.4;padding-top:2px'>{opt}</div>",
+            layout=w.Layout(flex="1 1 auto"),
+        )
+        lignes_options.append(w.HBox([cb, lbl], layout=w.Layout(align_items="flex-start", width="100%")))
+
+    valider = w.Button(
+        description="Valider ma réponse",
+        button_style="info",
+        icon="paper-plane",
+        layout=w.Layout(width="210px", margin="8px 0 0 0"),
+    )
     sortie = w.Output()
     titre = w.HTML(f"<b>❓ [{question_id}] {question}</b>")
 
@@ -171,13 +211,13 @@ def qcm(question_id, question=None, options=None):
                     "⚠️ <b>Login manquant !</b> Entre d'abord ton login dans la Section 1 (ou exécute <code>login_widget()</code>).</div>"
                 ))
                 return
-            if boutons.value is None:
+            if choix_courant["idx"] is None:
                 display(w.HTML(
                     "<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
                     "⚠️ Sélectionne d'abord une réponse avant de valider.</div>"
                 ))
                 return
-            choice = options.index(boutons.value)
+            choice = choix_courant["idx"]
             try:
                 res = _post_json("/api/submit", {
                     "login": login,
@@ -218,7 +258,7 @@ def qcm(question_id, question=None, options=None):
                 ))
 
     valider.on_click(on_submit)
-    display(w.VBox([titre, boutons, valider, sortie]))
+    display(w.VBox([titre, *lignes_options, valider, sortie], layout=w.Layout(width="100%")))
 
 
 def check(nom_ou_id, valeur, attendu=None, tol=1e-6):
