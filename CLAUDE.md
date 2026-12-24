@@ -9,7 +9,7 @@
   ```python
   from qcm_client import qcm, check, login_widget, ma_progression
   ```
-- Le login étudiant est saisi une fois dans `section_01_numpy_fondations.ipynb` via `login_widget()` (sauvegardé dans `.qcm_login`, ignoré par git).
+- Le login étudiant est saisi une fois dans `section_01_numpy_foundations.ipynb` via `login_widget()` (sauvegardé dans `.qcm_login`, ignoré par git).
 - **QCM** : appeler uniquement par identifiant :
   ```python
   qcm("sXX_qYY")

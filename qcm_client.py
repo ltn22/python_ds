@@ -1,11 +1,11 @@
 """
-qcm_client.py — Client léger pour la validation des QCM et exercices numériques sur outils.plido.net.
+qcm_client.py — Lightweight client for validating quizzes and numerical exercises on outils.plido.net.
 
-- L'étudiant entre son login une seule fois dans la Section 1 via `login_widget()`
-  (enregistré localement dans `.qcm_login`, ignoré par git).
-- `qcm("s06_q01")` récupère l'énoncé et les options depuis le serveur et valide la réponse côté serveur.
-- `check("s06_c01", valeur)` envoie la valeur calculée au serveur qui la valide sans exposer la réponse attendue.
-- `check(nom, valeur, attendu, tol=...)` reste supporté pour les tableaux NumPy dynamiques et remonte le résultat.
+- The student enters their login only once in Section 1 via `login_widget()`
+  (saved locally in `.qcm_login`, ignored by git).
+- `qcm("s06_q01")` fetches the question and options from the server and validates the answer on the server side.
+- `check("s06_c01", value)` sends the computed value to the server, which validates it without exposing the expected answer.
+- `check(name, value, expected, tol=...)` is still supported for dynamic NumPy arrays and reports the result.
 """
 
 import html
@@ -19,18 +19,19 @@ import ipywidgets as w
 from IPython.display import display
 
 SERVER_URL = os.environ.get("QCM_SERVER_URL", "http://outils.plido.net/qcm").rstrip("/")
+LANG = "en"  # language of the quizzes and messages requested from the server
 LOGIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".qcm_login")
 
-_RELANCES_HUMOUR = [
-    "Le compresseur du frigo a plus de constance que cette réponse.",
-    "Pas grave, même le capteur Linky se trompe parfois (façon de parler).",
-    "Presque ! Enfin... pas vraiment, mais l'intention y était.",
-    "Retente ta chance, la maison ne t'en voudra pas.",
+_HUMOROUS_NUDGES = [
+    "The fridge compressor is more consistent than that answer.",
+    "No worries, even the Linky sensor gets it wrong sometimes (so to speak).",
+    "Almost! Well... not really, but the intention was there.",
+    "Try again, the house won't hold it against you.",
 ]
 
 
 def get_login():
-    """Retourne le login enregistré localement, ou None s'il n'est pas encore défini."""
+    """Returns the locally saved login, or None if it is not set yet."""
     if os.path.exists(LOGIN_FILE):
         with open(LOGIN_FILE, "r", encoding="utf-8") as f:
             val = f.read().strip()
@@ -40,10 +41,10 @@ def get_login():
 
 
 def set_login(login):
-    """Enregistre le login localement et le déclare sur le serveur."""
+    """Saves the login locally and registers it on the server."""
     login = str(login).strip().lower()
     if len(login) < 2:
-        raise ValueError("Le login doit contenir au moins 2 caractères.")
+        raise ValueError("The login must contain at least 2 characters.")
     with open(LOGIN_FILE, "w", encoding="utf-8") as f:
         f.write(login)
     try:
@@ -55,7 +56,7 @@ def set_login(login):
 def _post_json(endpoint, payload, timeout=8):
     req = urllib.request.Request(
         SERVER_URL + endpoint,
-        data=json.dumps(payload).encode("utf-8"),
+        data=json.dumps({**payload, "lang": LANG}).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -69,7 +70,7 @@ def _get_json(endpoint, timeout=8):
 
 
 def _to_json_value(v):
-    """Convertit proprement les scalaires NumPy / tuples en types JSON natifs."""
+    """Cleanly converts NumPy scalars / tuples into native JSON types."""
     if v is Ellipsis:
         return None
     if hasattr(v, "item") and callable(v.item):
@@ -87,96 +88,96 @@ def _to_json_value(v):
 
 
 def login_widget():
-    """Affiche le formulaire de login étudiant (à appeler au début de la Section 1)."""
-    actuel = get_login() or ""
-    champ = w.Text(
-        value=actuel,
-        placeholder="ex. prenom.nom ou pnom",
-        description="👤 Login :",
+    """Displays the student login form (to be called at the start of Section 1)."""
+    current = get_login() or ""
+    field = w.Text(
+        value=current,
+        placeholder="e.g. firstname.lastname",
+        description="👤 Login:",
         layout=w.Layout(width="340px"),
     )
-    bouton = w.Button(description="Enregistrer", button_style="primary", icon="check")
-    sortie = w.Output()
+    button = w.Button(description="Save", button_style="primary", icon="check")
+    output = w.Output()
 
-    def _afficher_statut(res, login_val):
-        sortie.clear_output()
-        with sortie:
+    def _show_status(res, login_val):
+        output.clear_output()
+        with output:
             if "total_solved" in res:
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
-                    f"✅ Connecté en tant que <b>{res['login']}</b> — Progression : "
-                    f"<b>{res['total_solved']}/{res['total_questions']}</b> QCM · "
-                    f"<b>{res.get('checks_solved', 0)}/{res.get('checks_total', 0)}</b> exercices validés.</div>"
+                    f"✅ Logged in as <b>{res['login']}</b> — Progress: "
+                    f"<b>{res['total_solved']}/{res['total_questions']}</b> quizzes · "
+                    f"<b>{res.get('checks_solved', 0)}/{res.get('checks_total', 0)}</b> exercises validated.</div>"
                 ))
             else:
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
-                    f"⚠️ Login <b>{login_val}</b> enregistré localement (serveur momentanément injoignable).</div>"
+                    f"⚠️ Login <b>{login_val}</b> saved locally (server temporarily unreachable).</div>"
                 ))
 
     def on_click(_):
-        val = champ.value.strip().lower()
+        val = field.value.strip().lower()
         if len(val) < 2:
-            sortie.clear_output()
-            with sortie:
+            output.clear_output()
+            with output:
                 display(w.HTML(
                     "<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                    "❌ Entre un login d'au moins 2 caractères (lettres, chiffres, point ou tiret).</div>"
+                    "❌ Enter a login of at least 2 characters (letters, digits, dot or hyphen).</div>"
                 ))
             return
         res = set_login(val)
-        _afficher_statut(res, val)
+        _show_status(res, val)
 
-    bouton.on_click(on_click)
+    button.on_click(on_click)
     display(w.VBox([
-        w.HTML("<b>🔐 Identification étudiant</b> — ton login sert à enregistrer ta progression sur tous les notebooks (Sections 1 à 14)."),
-        w.HBox([champ, bouton]),
-        sortie,
+        w.HTML("<b>🔐 Student identification</b> — your login is used to record your progress across all the notebooks (Sections 1 to 14)."),
+        w.HBox([field, button]),
+        output,
     ]))
-    if actuel:
+    if current:
         try:
-            _afficher_statut(_get_json(f"/api/progress/{actuel}"), actuel)
+            _show_status(_get_json(f"/api/progress/{current}"), current)
         except Exception:
-            _afficher_statut({}, actuel)
+            _show_status({}, current)
 
 
 def qcm(question_id, question=None, options=None):
     """
-    Affiche un QCM interactif récupéré et corrigé côté serveur (outils.plido.net).
-    Usage recommandé : qcm("s06_q01") — énoncé, options et réponse sont 100 % côté serveur.
+    Displays an interactive quiz fetched and graded on the server side (outils.plido.net).
+    Recommended usage: qcm("s06_q01") — question, options and answer are 100% server-side.
     """
     if question is None or options is None:
         try:
-            qdata = _get_json(f"/api/qcm/{question_id}")
+            qdata = _get_json(f"/api/qcm/{question_id}?lang={LANG}")
             question = qdata["question"]
             options = qdata["options"]
         except Exception as e:
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                f"❌ Impossible de charger le QCM <code>{question_id}</code> depuis {SERVER_URL} : {e}</div>"
+                f"❌ Unable to load quiz <code>{question_id}</code> from {SERVER_URL}: {e}</div>"
             ))
             return
 
-    choix_courant = {"idx": None}
-    cases = []
-    lignes_options = []
-    verrou = {"actif": False}
+    current_choice = {"idx": None}
+    checkboxes = []
+    option_rows = []
+    lock = {"active": False}
 
     def _make_handler(i):
         def _on_change(change):
-            if verrou["actif"]:
+            if lock["active"]:
                 return
-            verrou["actif"] = True
+            lock["active"] = True
             try:
                 if change["new"]:
-                    choix_courant["idx"] = i
-                    for j, cb in enumerate(cases):
+                    current_choice["idx"] = i
+                    for j, cb in enumerate(checkboxes):
                         if j != i and cb.value:
                             cb.value = False
-                elif choix_courant["idx"] == i:
-                    choix_courant["idx"] = None
+                elif current_choice["idx"] == i:
+                    current_choice["idx"] = None
             finally:
-                verrou["actif"] = False
+                lock["active"] = False
         return _on_change
 
     for i, opt in enumerate(options):
@@ -186,39 +187,39 @@ def qcm(question_id, question=None, options=None):
             layout=w.Layout(width="26px", min_width="26px", margin="2px 4px 2px 0px"),
         )
         cb.observe(_make_handler(i), names="value")
-        cases.append(cb)
+        checkboxes.append(cb)
         lbl = w.HTML(
             f"<div style='line-height:1.4;padding-top:2px'>{opt}</div>",
             layout=w.Layout(flex="1 1 auto"),
         )
-        lignes_options.append(w.HBox([cb, lbl], layout=w.Layout(align_items="flex-start", width="100%")))
+        option_rows.append(w.HBox([cb, lbl], layout=w.Layout(align_items="flex-start", width="100%")))
 
-    valider = w.Button(
-        description="Valider ma réponse",
+    submit_btn = w.Button(
+        description="Submit my answer",
         button_style="info",
         icon="paper-plane",
         layout=w.Layout(width="210px", margin="8px 0 0 0"),
     )
-    sortie = w.Output()
-    titre = w.HTML(f"<b>❓ [{question_id}] {question}</b>")
+    output = w.Output()
+    title = w.HTML(f"<b>❓ [{question_id}] {question}</b>")
 
     def on_submit(_):
-        sortie.clear_output()
-        with sortie:
+        output.clear_output()
+        with output:
             login = get_login()
             if not login:
                 display(w.HTML(
                     "<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
-                    "⚠️ <b>Login manquant !</b> Entre d'abord ton login dans la Section 1 (ou exécute <code>login_widget()</code>).</div>"
+                    "⚠️ <b>Login missing!</b> First enter your login in Section 1 (or run <code>login_widget()</code>).</div>"
                 ))
                 return
-            if choix_courant["idx"] is None:
+            if current_choice["idx"] is None:
                 display(w.HTML(
                     "<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
-                    "⚠️ Sélectionne d'abord une réponse avant de valider.</div>"
+                    "⚠️ First select an answer before submitting.</div>"
                 ))
                 return
-            choice = choix_courant["idx"]
+            choice = current_choice["idx"]
             try:
                 res = _post_json("/api/submit", {
                     "login": login,
@@ -229,13 +230,13 @@ def qcm(question_id, question=None, options=None):
                 msg = e.read().decode("utf-8", errors="replace")
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                    f"❌ Erreur serveur ({e.code}) : {msg}</div>"
+                    f"❌ Server error ({e.code}): {msg}</div>"
                 ))
                 return
             except Exception as e:
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                    f"❌ Impossible de joindre le serveur ({SERVER_URL}) : {e}</div>"
+                    f"❌ Unable to reach the server ({SERVER_URL}): {e}</div>"
                 ))
                 return
 
@@ -243,128 +244,128 @@ def qcm(question_id, question=None, options=None):
             sec_all = res.get("section_all", res["section_total"])
             score_txt = (
                 f"<div style='margin-top:6px;font-size:0.88em;opacity:0.85'>"
-                f"📊 Section {res['section'].upper()} : <b>{sec_done}/{sec_all}</b> "
-                f"(essai n°{res['attempts']})</div>"
+                f"📊 Section {res['section'].upper()}: <b>{sec_done}/{sec_all}</b> "
+                f"(attempt no. {res['attempts']})</div>"
             )
             if res.get("ok"):
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
-                    f"✅ <b>Correct !</b> {res.get('explication', '')}{score_txt}</div>"
+                    f"✅ <b>Correct!</b> {res.get('explication', '')}{score_txt}</div>"
                 ))
             else:
-                humour = random.choice(_RELANCES_HUMOUR)
+                nudge = random.choice(_HUMOROUS_NUDGES)
                 display(w.HTML(
                     f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                    f"❌ <b>Pas tout à fait.</b> {humour}<br>"
-                    f"<i>Indice : réessaie ou relis la section juste au-dessus.</i>{score_txt}</div>"
+                    f"❌ <b>Not quite.</b> {nudge}<br>"
+                    f"<i>Hint: try again or re-read the section just above.</i>{score_txt}</div>"
                 ))
 
-    valider.on_click(on_submit)
-    display(w.VBox([titre, *lignes_options, valider, sortie], layout=w.Layout(width="100%")))
+    submit_btn.on_click(on_submit)
+    display(w.VBox([title, *option_rows, submit_btn, output], layout=w.Layout(width="100%")))
 
 
-def check(nom_ou_id, valeur, attendu=None, tol=1e-6):
+def check(name_or_id, value, expected=None, tol=1e-6):
     """
-    Vérifie un résultat numérique / de code :
-    - Mode serveur (recommandé, 2 arguments) : check("s06_c01", valeur)
-      -> la valeur attendue est stockée uniquement sur outils.plido.net.
-    - Mode local (3+ arguments, ex. tableaux NumPy) : check(nom, valeur, attendu, tol=...)
-      -> vérifie localement et remonte le résultat au serveur si un login est actif.
+    Checks a numerical / code result:
+    - Server mode (recommended, 2 arguments): check("s06_c01", value)
+      -> the expected value is stored only on outils.plido.net.
+    - Local mode (3+ arguments, e.g. NumPy arrays): check(name, value, expected, tol=...)
+      -> checks locally and reports the result to the server if a login is active.
     """
-    # Mode serveur : 2 arguments seulement (attendu is None)
-    if attendu is None:
+    # Server mode: only 2 arguments (expected is None)
+    if expected is None:
         login = get_login()
         if not login:
             display(w.HTML(
                 "<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
-                "⚠️ <b>Login manquant !</b> Entre d'abord ton login dans la Section 1 (ou exécute <code>login_widget()</code>).</div>"
+                "⚠️ <b>Login missing!</b> First enter your login in Section 1 (or run <code>login_widget()</code>).</div>"
             ))
             return
-        if valeur is Ellipsis:
+        if value is Ellipsis:
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#fff3cd;color:#856404'>"
-                f"⏳ Complète d'abord la variable pour <code>{nom_ou_id}</code> (elle vaut encore <code>...</code>).</div>"
+                f"⏳ First complete the variable for <code>{name_or_id}</code> (it is still <code>...</code>).</div>"
             ))
             return
         try:
             res = _post_json("/api/check", {
                 "login": login,
-                "check_id": nom_ou_id,
-                "value": _to_json_value(valeur),
+                "check_id": name_or_id,
+                "value": _to_json_value(value),
             })
         except Exception as e:
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                f"❌ Erreur serveur lors de la vérification de <code>{nom_ou_id}</code> : {e}</div>"
+                f"❌ Server error while checking <code>{name_or_id}</code>: {e}</div>"
             ))
             return
 
-        nom = res.get("nom", nom_ou_id)
+        name = res.get("nom", name_or_id)
         sec = res.get("section", "").upper()
         sec_done = res.get("section_done", res.get("checks_solved", 0))
         sec_all = res.get("section_all", res.get("checks_total", 0))
         if res.get("ok"):
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
-                f"✅ <b>{nom}</b> correct : <code>{valeur}</code> "
-                f"<span style='font-size:0.85em;opacity:0.85'>(Section {sec} : <b>{sec_done}/{sec_all}</b>)</span></div>"
+                f"✅ <b>{name}</b> correct: <code>{value}</code> "
+                f"<span style='font-size:0.85em;opacity:0.85'>(Section {sec}: <b>{sec_done}/{sec_all}</b>)</span></div>"
             ))
         else:
             display(w.HTML(
                 f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-                f"❌ <b>{nom}</b> incorrect. Ta valeur : <code>{valeur}</code> — vérifie ton calcul et réessaie !</div>"
+                f"❌ <b>{name}</b> incorrect. Your value: <code>{value}</code> — check your computation and try again!</div>"
             ))
         return
 
-    # Mode local (tableaux NumPy ou expressions dynamiques)
+    # Local mode (NumPy arrays or dynamic expressions)
     try:
         import numpy as np
-        if isinstance(attendu, np.ndarray) and isinstance(valeur, np.ndarray):
-            ok = (valeur.shape == attendu.shape) and bool(np.allclose(valeur, attendu, atol=tol))
-        elif isinstance(attendu, (int, float)) and not isinstance(attendu, bool) and isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
-            ok = abs(valeur - attendu) <= tol
+        if isinstance(expected, np.ndarray) and isinstance(value, np.ndarray):
+            ok = (value.shape == expected.shape) and bool(np.allclose(value, expected, atol=tol))
+        elif isinstance(expected, (int, float)) and not isinstance(expected, bool) and isinstance(value, (int, float)) and not isinstance(value, bool):
+            ok = abs(value - expected) <= tol
         else:
-            ok = valeur == attendu
+            ok = value == expected
     except Exception:
         ok = False
 
-    # Remontée silencieuse au serveur si connecté
+    # Silent report to the server if logged in
     login = get_login()
     if login:
         try:
-            _post_json("/api/check_report", {"login": login, "nom": str(nom_ou_id), "ok": bool(ok)}, timeout=3)
+            _post_json("/api/check_report", {"login": login, "nom": str(name_or_id), "ok": bool(ok)}, timeout=3)
         except Exception:
             pass
 
-    val_s = html.escape(str(valeur))
-    att_s = html.escape(str(attendu))
+    val_s = html.escape(str(value))
+    att_s = html.escape(str(expected))
     if ok:
         display(w.HTML(
             f"<div style='padding:8px;border-radius:6px;background:#d4edda;color:#155724'>"
-            f"✅ <b>{html.escape(str(nom_ou_id))}</b> correct : <code>{val_s}</code></div>"
+            f"✅ <b>{html.escape(str(name_or_id))}</b> correct: <code>{val_s}</code></div>"
         ))
     else:
         display(w.HTML(
             f"<div style='padding:8px;border-radius:6px;background:#f8d7da;color:#721c24'>"
-            f"❌ <b>{html.escape(str(nom_ou_id))}</b> incorrect. Ta valeur : <code>{val_s}</code> — attendu proche de <code>{att_s}</code>.</div>"
+            f"❌ <b>{html.escape(str(name_or_id))}</b> incorrect. Your value: <code>{val_s}</code> — expected close to <code>{att_s}</code>.</div>"
         ))
 
 
-def ma_progression():
-    """Affiche la progression globale et par section de l'étudiant connecté."""
+def my_progress():
+    """Displays the overall and per-section progress of the logged-in student."""
     login = get_login()
     if not login:
-        print("⚠️ Aucun login enregistré. Exécute login_widget() d'abord.")
+        print("⚠️ No login saved. Run login_widget() first.")
         return
     res = _get_json(f"/api/progress/{login}")
     q_pct = res["total_solved"] / max(1, res["total_questions"]) * 100.0
     c_pct = res.get("checks_solved", 0) / max(1, res.get("checks_total", 1)) * 100.0
-    lignes = [
+    rows = [
         f"<div style='padding:10px;border-radius:8px;background:#eef5ff;border:1px solid #b6d4fe;color:#084298'>"
-        f"<b>📊 Progression de {res['login']}</b> — "
-        f"QCM : <b>{res['total_solved']}/{res['total_questions']}</b> ({q_pct:.0f} %) · "
-        f"Exercices : <b>{res.get('checks_solved', 0)}/{res.get('checks_total', 0)}</b> ({c_pct:.0f} %) · "
-        f"1er essai QCM : <b>{res['first_try_rate']:.0f} %</b></div><br>"
+        f"<b>📊 Progress of {res['login']}</b> — "
+        f"Quizzes: <b>{res['total_solved']}/{res['total_questions']}</b> ({q_pct:.0f} %) · "
+        f"Exercises: <b>{res.get('checks_solved', 0)}/{res.get('checks_total', 0)}</b> ({c_pct:.0f} %) · "
+        f"First-try quizzes: <b>{res['first_try_rate']:.0f} %</b></div><br>"
     ]
     cells = []
     for sec, info in sorted(res["by_section"].items()):
@@ -375,5 +376,9 @@ def ma_progression():
             f"<td style='padding:4px 8px;border:1px solid #ccc;background:{bg};text-align:center'>"
             f"<b>{sec.upper()}</b><br>Q:{info['solved']}/{info['total']}<br>C:{info.get('checks_solved',0)}/{info.get('checks_total',0)}</td>"
         )
-    lignes.append("<table style='border-collapse:collapse'><tr>" + "".join(cells) + "</tr></table>")
-    display(w.HTML("".join(lignes)))
+    rows.append("<table style='border-collapse:collapse'><tr>" + "".join(cells) + "</tr></table>")
+    display(w.HTML("".join(rows)))
+
+
+# Alias kept for compatibility with the French notebooks
+ma_progression = my_progress

@@ -1,15 +1,15 @@
 """
-windowing.py — Découpe le signal de puissance en fenêtres analysables.
+windowing.py — Splits the power signal into analyzable windows.
 
-Deux stratégies :
-  1. slice_fixed   : fenêtres de durée fixe avec chevauchement (pour CNN1D)
-  2. slice_on_edges: fenêtres déclenchées par un saut de puissance (pour DTW, RF)
+Two strategies:
+  1. slice_fixed   : fixed-duration windows with overlap (for CNN1D)
+  2. slice_on_edges: windows triggered by a power jump (for DTW, RF)
 
-Une fenêtre est un dict :
+A window is a dict:
     {
-        "timestamps": list[str],   # horodatages ISO
-        "values":     list[float], # puissances en W
-        "tag":        str|None,    # label si annoté
+        "timestamps": list[str],   # ISO timestamps
+        "values":     list[float], # powers in W
+        "tag":        str|None,    # label if annotated
         "n_points":   int,
     }
 """
@@ -30,32 +30,32 @@ def _rows_to_window(rows: pd.DataFrame) -> dict:
 
 
 def _majority_tag(series: pd.Series) -> Optional[str]:
-    """Retourne le tag majoritaire (hors None) dans une fenêtre, ou None."""
+    """Returns the majority tag (excluding None) in a window, or None."""
     counts = series.dropna().value_counts()
     return counts.index[0] if len(counts) > 0 else None
 
 
-# ── Stratégie 1 : fenêtres fixes ──────────────────────────────────────────────
+# ── Strategy 1: fixed windows ───────────────────────────────────────────────
 
 def slice_fixed(
     df: pd.DataFrame,
-    window_s: int = 300,   # durée de la fenêtre en secondes (défaut 5 min)
-    step_s:   int = 150,   # pas de glissement (chevauchement 50%)
-    min_points: int = 10,  # fenêtres trop courtes ignorées
+    window_s: int = 300,   # window duration in seconds (default 5 min)
+    step_s:   int = 150,   # sliding step (50% overlap)
+    min_points: int = 10,  # windows that are too short are ignored
 ) -> list[dict]:
     """
-    Découpe le signal en fenêtres de durée fixe avec chevauchement.
+    Splits the signal into fixed-duration windows with overlap.
 
-    Utile pour CNN1D qui exige une taille d'entrée constante.
-    Le tag est attribué par vote majoritaire dans la fenêtre.
+    Useful for CNN1D, which requires a constant input size.
+    The tag is assigned by majority vote within the window.
 
-    Exemple : window_s=300, step_s=150 → une fenêtre toutes les 2.5 min,
-    chaque point est couvert par 2 fenêtres → meilleure couverture.
+    Example: window_s=300, step_s=150 → one window every 2.5 min,
+    each point is covered by 2 windows → better coverage.
     """
     if df.empty:
         return []
 
-    # Convertir les timestamps en secondes pour les calculs
+    # Convert the timestamps into seconds for the computations
     df = df.copy()
     ts = pd.to_datetime(df["timestamp"], utc=True)
     df["t_s"] = (ts - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().astype(int)
@@ -84,20 +84,20 @@ def slice_fixed(
     return windows
 
 
-# ── Stratégie 2 : fenêtres sur fronts de puissance ────────────────────────────
+# ── Strategy 2: windows on power edges ─────────────────────────────────
 
 def detect_edges(
     df: pd.DataFrame,
-    threshold_W: float = 100.0,  # saut minimum pour déclencher un front
-    min_gap_s:   int   = 30,     # ignorer les fronts trop proches
+    threshold_W: float = 100.0,  # minimum jump to trigger an edge
+    min_gap_s:   int   = 30,     # ignore edges that are too close together
 ) -> list[int]:
     """
-    Détecte les indices où la puissance saute de plus de threshold_W.
+    Detects the indices where the power jumps by more than threshold_W.
 
-    Indépendant des tags : permet de repérer les événements même
-    sur des données non annotées.
+    Independent of the tags: lets you spot events even
+    on unannotated data.
 
-    Retourne une liste d'indices dans le DataFrame.
+    Returns a list of indices into the DataFrame.
     """
     if df.empty:
         return []
@@ -107,7 +107,7 @@ def detect_edges(
     t_s    = (ts - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds().astype(int).to_numpy()
 
     edges     = []
-    last_edge = -min_gap_s  # permet de déclencher dès le début
+    last_edge = -min_gap_s  # allows triggering right from the start
 
     for i in range(1, len(values)):
         delta = abs(values[i] - values[i - 1])
@@ -122,20 +122,20 @@ def detect_edges(
 
 def slice_on_edges(
     df: pd.DataFrame,
-    threshold_W: float = 100.0,  # seuil de détection de front
-    pre_s:       int   = 30,     # secondes avant le front incluses
-    post_s:      int   = 270,    # secondes après le front incluses (défaut 4.5 min)
-    min_points:  int   = 6,      # fenêtres trop courtes ignorées
+    threshold_W: float = 100.0,  # edge detection threshold
+    pre_s:       int   = 30,     # seconds before the edge included
+    post_s:      int   = 270,    # seconds after the edge included (default 4.5 min)
+    min_points:  int   = 6,      # windows that are too short are ignored
 ) -> list[dict]:
     """
-    Crée une fenêtre autour de chaque saut de puissance détecté.
+    Creates a window around each detected power jump.
 
-    Avantages :
-    - Les fenêtres ont une durée variable → adapté au DTW et RandomForest
-    - Centré sur l'événement → moins de bruit de fond
-    - Fonctionne aussi sur données non annotées (exploration)
+    Advantages:
+    - The windows have a variable duration → suited to DTW and RandomForest
+    - Centered on the event → less background noise
+    - Also works on unannotated data (exploration)
 
-    Le tag est attribué par vote majoritaire dans la fenêtre.
+    The tag is assigned by majority vote within the window.
     """
     if df.empty:
         return []
@@ -161,20 +161,20 @@ def slice_on_edges(
             "values":     chunk["valeur_W"].tolist(),
             "tag":        tag,
             "n_points":   len(chunk),
-            "edge_idx":   idx,  # utile pour le débogage
+            "edge_idx":   idx,  # useful for debugging
         })
 
     return windows
 
 
-# ── Utilitaire : pad/truncate pour CNN ────────────────────────────────────────
+# ── Utility: pad/truncate for CNN ──────────────────────────────────────────
 
 def to_fixed_length(windows: list[dict], length: int) -> np.ndarray:
     """
-    Convertit une liste de fenêtres en tableau numpy (N, length) pour CNN1D.
+    Converts a list of windows into a numpy array (N, length) for CNN1D.
 
-    Les fenêtres trop courtes sont paddées à zéro à droite.
-    Les fenêtres trop longues sont tronquées.
+    Windows that are too short are zero-padded on the right.
+    Windows that are too long are truncated.
     """
     X = np.zeros((len(windows), length), dtype=np.float32)
     for i, w in enumerate(windows):
@@ -184,27 +184,27 @@ def to_fixed_length(windows: list[dict], length: int) -> np.ndarray:
     return X
 
 
-# ── Test rapide ────────────────────────────────────────────────────────────────
+# ── Quick test ─────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    # Données synthétiques : signal plat à 500W avec un pic à 1400W
+    # Synthetic data: flat 500W signal with a peak at 1400W
     import pandas as pd
 
     n = 200
     t = pd.date_range("2026-01-01", periods=n, freq="10s")
     w = [500] * n
-    w[80:100] = [1400] * 20  # pic 200s
+    w[80:100] = [1400] * 20  # 200s peak
 
     df = pd.DataFrame({
         "timestamp": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "valeur_W":  w,
-        "tag":       ["micro_ondes"] * n,
+        "tag":       ["microwave"] * n,
     })
 
     fixed  = slice_fixed(df, window_s=120, step_s=60)
     edges  = slice_on_edges(df, threshold_W=100, pre_s=20, post_s=60)
 
-    print(f"Fenêtres fixes   : {len(fixed)}")
-    print(f"Fenêtres sur fronts : {len(edges)}")
+    print(f"Fixed windows    : {len(fixed)}")
+    print(f"Windows on edges : {len(edges)}")
     if edges:
-        print(f"  1ère fenêtre : {edges[0]['n_points']} pts, tag={edges[0]['tag']}")
+        print(f"  1st window: {edges[0]['n_points']} pts, tag={edges[0]['tag']}")
